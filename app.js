@@ -29,7 +29,7 @@ const T = {
     badAddr: 'This is not a valid kov1 address', badAmount: 'Enter a valid amount', noFunds: 'Not enough spendable balance (amount + fee)',
     recvText: 'Share this address to receive KOV.', showWords: 'Show recovery words', delWallet: 'Remove wallet from this device',
     delWarn: 'This deletes the wallet from this device. Without your 24 words the coins are lost. Continue?', save: 'Save',
-    inLbl: 'Received', outLbl: 'Sent', block: 'Block', height: 'Height', lock: 'Lock',
+    inLbl: 'Received', outLbl: 'Sent', block: 'Block', mined: 'Mining reward', showAll: 'Show all', showLess: 'Show less', limitErr: 'This recipient already has the maximum of 5 reversible transfers waiting (per 24 hours). Send a normal transfer, or try again later.', height: 'Height', lock: 'Lock',
     revLbl: 'Reversible transfer (receiver has 24 h to accept, otherwise it returns to you)', revMin: 'A reversible transfer must be at least 1 KOV',
     revRefuse: 'This address refuses reversible transfers', pendIn: 'Waiting for you to accept', pendOut: 'Sent by you, not accepted yet',
     accept: 'Accept all', reclaim: 'Take back', done: 'Submitted. It confirms in the next block.', hoursLeft: 'about {h} h left',
@@ -52,7 +52,7 @@ const T = {
     badAddr: 'هذا ليس عنوان kov1 صحيحاً', badAmount: 'أدخل مبلغاً صحيحاً', noFunds: 'الرصيد القابل للإنفاق لا يكفي (المبلغ + الرسوم)',
     recvText: 'شارك هذا العنوان لاستلام KOV.', showWords: 'إظهار كلمات الاسترجاع', delWallet: 'حذف المحفظة من هذا الجهاز',
     delWarn: 'سيتم حذف المحفظة من هذا الجهاز. بدون كلماتك الـ 24 تضيع العملات. هل تتابع؟', save: 'حفظ',
-    inLbl: 'استلام', outLbl: 'إرسال', block: 'الكتلة', height: 'الارتفاع', lock: 'قفل',
+    inLbl: 'استلام', outLbl: 'إرسال', block: 'الكتلة', mined: 'مكافأة تعدين', showAll: 'عرض الكل', showLess: 'عرض أقل', limitErr: 'هذا المستلم وصل للحد الأقصى: 5 تحويلات معلّقة كل 24 ساعة. أرسل تحويلاً عادياً أو حاول لاحقاً.', height: 'الارتفاع', lock: 'قفل',
     revLbl: 'تحويل قابل للاسترجاع (للمستلم 24 ساعة ليقبله، وإلا يعود إليك)', revMin: 'التحويل القابل للاسترجاع لا يقل عن 1 KOV',
     revRefuse: 'هذا العنوان يرفض التحويلات القابلة للاسترجاع', pendIn: 'بانتظار قبولك', pendOut: 'أرسلتها ولم تُقبل بعد',
     accept: 'قبول الكل', reclaim: 'استرجاع', done: 'تم الإرسال، وسيتأكد في الكتلة القادمة.', hoursLeft: 'متبقي نحو {h} ساعة',
@@ -143,7 +143,7 @@ async function rpc(method, params = []) {
 }
 
 // ---------- wallet state ----------
-const S = { seedHex: null, address: null, addressDirect: null, balance: 0n, pending: 0n, spendable: [], pendIn: [], pendOut: [], online: false, height: 0 };
+const S = { lc: [], seedHex: null, address: null, addressDirect: null, balance: 0n, pending: 0n, spendable: [], pendIn: [], pendOut: [], online: false, height: 0 };
 const cache = new Map();
 const histKey = () => LS.hist + S.address.slice(4, 20);
 const getHist = () => { try { return JSON.parse(localStorage.getItem(histKey())) || []; } catch { return []; } };
@@ -174,11 +174,34 @@ async function refresh() {
         (u.role === 'refund' ? pout : pin).push(item);
         continue;
       }
-      if (u.spendable !== false && !u.spent_in_mempool) { bal += amt; list.push(item); } else pend += amt;
-      if (!sentIds.has(u.txid)) addHist({ id: u.txid + ':' + u.vout, dir: 'in', amt: item.amount, h: u.created_height, ts: Date.now() });
+      if (u.spent_in_mempool) { /* being spent right now: its change shows below as pending */ }
+      else if (u.spendable !== false) { bal += amt; list.push(item); }
+      else pend += amt; // young mined coins
+      if (!sentIds.has(u.txid)) addHist({ id: u.txid + ':' + u.vout, dir: 'in', amt: item.amount, h: u.created_height, txid: u.txid, cb: u.is_coinbase === true, ts: Date.now() });
     }
+    // Change coming back from our own sends (shown as pending until the block confirms).
+    const seenTx = new Set(all.map((u) => u.txid));
+    S.lc = S.lc.filter((c) => !seenTx.has(c.txid) && Date.now() - c.t < 15 * 60 * 1000);
+    for (const c of S.lc) pend += BigInt(c.amt);
     S.balance = bal; S.pending = pend; S.spendable = list; S.pendIn = pin; S.pendOut = pout; S.online = true;
-  } catch (e) { S.online = false; S.err = e.message; }
+  } catch (e) { S.online = false; S.err = e.message; return; }
+  try { await resolveSenders(); } catch { /* history labels are optional */ }
+}
+
+// Finds out who paid us, so the history shows the sender instead of a block number.
+async function resolveSenders() {
+  const h = getHist(); let changed = false, n = 0;
+  for (const x of h) {
+    if (x.dir !== 'in' || x.from || x.cb || x.h == null || (x.tries || 0) >= 3) continue;
+    if (n++ >= 6) break;
+    const txid = x.txid || String(x.id).split(':')[0];
+    try { const r = await rpc('gettxsender', [x.h, txid]); x.from = r.sender; changed = true; }
+    catch (e) {
+      x.tries = (x.tries || 0) + 1; changed = true;
+      if (String(e.message).includes('not found in that block')) x.cb = true; // mining reward: nobody sent it
+    }
+  }
+  if (changed) setHist(h);
 }
 
 async function doSend(to, amtText, reversible) {
@@ -199,8 +222,11 @@ async function doSend(to, amtText, reversible) {
   const out = build_send(S.seedHex, JSON.stringify(chosen), to, amt.toString(), reversible);
   if (out.startsWith('ERROR')) throw new Error(out.slice(7));
   const { txid, tx } = JSON.parse(out);
-  await rpc('sendrawtransaction', [tx]);
+  try { await rpc('sendrawtransaction', [tx]); }
+  catch (e) { if (/pending transfers in 24 hours/.test(e.message)) throw new Error(t('limitErr')); throw e; }
   addHist({ id: 'out:' + txid, dir: 'out', amt: amt.toString(), txid, to, ts: Date.now() });
+  const change = tot - amt - fee;
+  if (change > 0n) S.lc.push({ txid, amt: change.toString(), t: Date.now() });
   return txid;
 }
 
@@ -310,12 +336,17 @@ function vUnlock() {
   $('#b-go').onclick = run; $('#f-pw').onkeydown = (e) => { if (e.key === 'Enter') run(); };
 }
 
+let histAll = false;
 function histHTML() {
-  const h = getHist().slice().reverse().slice(0, 30);
-  if (!h.length) return `<div class="empty">${t('noTx')}</div>`;
-  return h.map((x) => `<div class="tx"><div><div>${x.dir === 'in' ? t('inLbl') : t('outLbl')}</div>
-    <small>${x.dir === 'in' ? (x.h != null ? t('block') + ' #' + x.h : '') : esc(short(x.to || ''))}</small></div>
+  const all = getHist().slice().reverse();
+  if (!all.length) return `<div class="empty">${t('noTx')}</div>`;
+  const h = histAll ? all : all.slice(0, 4);
+  const who = (x) => x.dir === 'out' ? esc(short(x.to || '')) : (x.from ? esc(short(x.from)) : (x.cb ? t('mined') : ''));
+  const rows = h.map((x) => `<div class="tx"><div><div>${x.dir === 'in' ? t('inLbl') : t('outLbl')}</div>
+    <small>${who(x)}</small></div>
     <div class="a ${x.dir}">${x.dir === 'in' ? '+' : '-'}${fmt(BigInt(x.amt))} KOV</div></div>`).join('');
+  const more = all.length > 4 ? `<button class="btn sec" id="h-more" style="width:100%;margin-top:12px">${histAll ? t('showLess') : t('showAll') + ' (' + all.length + ')'}</button>` : '';
+  return rows + more;
 }
 function paintHome() {
   if (view !== 'home' || !$('#h-bal')) return;
@@ -323,6 +354,7 @@ function paintHome() {
   $('#h-pend').textContent = S.pending > 0n ? `${t('pending')}: ${fmt(S.pending)} KOV` : '';
   $('#h-st').innerHTML = `<span class="dot ${S.online ? 'on' : ''}"></span>${S.online ? t('online') + ' · ' + t('height') + ' ' + S.height : t('offline')}`;
   $('#h-hist').innerHTML = histHTML();
+  const moreBtn = $('#h-more'); if (moreBtn) moreBtn.onclick = () => { histAll = !histAll; paintHome(); };
   const sum = (l) => l.reduce((a, x) => a + BigInt(x.amount), 0n);
   const hrs = (l) => { const m = Math.min(...l.map((x) => x.left || 0)); return Math.max(1, Math.ceil((m * BLOCK_SECS) / 3600)); };
   const box = $('#h-pend-box'); let html = '';
