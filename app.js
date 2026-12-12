@@ -4,6 +4,7 @@
 // Kovium is a transparent network: amounts and addresses are public.
 import init, { wallet_info, build_send, build_settle } from './kovium_wasm.js';
 
+const DEFAULT_NODE = 'https://167-104-171-197.sslip.io';
 const LS = { node: 'kov_node', token: 'kov_token', vault: 'kov_vault', lang: 'kov_lang', hist: 'kov_hist_' };
 const ATOMIC = 100000000n;
 const FEE = 1000n; // minimum network fee (0.00001 KOV)
@@ -127,12 +128,12 @@ async function openVault(pw) {
 
 // ---------- node RPC ----------
 async function rpc(method, params = []) {
-  const url = localStorage.getItem(LS.node), token = localStorage.getItem(LS.token) || '';
+  const url = localStorage.getItem(LS.node) || DEFAULT_NODE, token = localStorage.getItem(LS.token) || '';
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 20000);
   try {
     const res = await fetch(url, {
       method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      headers: token ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token } : { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -457,7 +458,7 @@ async function boot() {
     WORDS = (await (await fetch('bip39-english.txt')).text()).split(/\s+/).filter(Boolean);
     if (WORDS.length !== 2048) throw new Error('wordlist');
   } catch (e) { app().innerHTML = `<div class="card"><h2>Error</h2><p>${esc(e.message || e)}</p></div>`; return; }
-  if (!localStorage.getItem(LS.node)) return go('setup');
+  if (!localStorage.getItem(LS.node)) localStorage.setItem(LS.node, DEFAULT_NODE);
   go(localStorage.getItem(LS.vault) ? 'unlock' : 'welcome');
 }
 if (!globalThis.__KOV_TEST) boot();
