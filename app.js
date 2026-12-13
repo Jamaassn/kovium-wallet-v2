@@ -5,7 +5,7 @@
 import init, { wallet_info, build_send, build_settle } from './kovium_wasm.js';
 
 const DEFAULT_NODE = 'https://167-104-171-197.sslip.io';
-const LS = { node: 'kov_node', token: 'kov_token', vault: 'kov_vault', lang: 'kov_lang', hist: 'kov_hist_' };
+const LS = { node: 'kov_node', token: 'kov_token', vault: 'kov_vault', lang: 'kov_lang', hist: 'kov_hist_', fail: 'kov_fail' };
 const ATOMIC = 100000000n;
 const FEE = 1000n; // minimum network fee (0.00001 KOV)
 const PENDING_FEE = 10000n; // fee of a reversible (pending) transfer
@@ -15,54 +15,385 @@ const ADDR_RE = /^kov1[0-9a-f]{74}$/;
 
 const T = {
   en: {
-    nodeTitle: 'Connect to a Kovium node', nodeText: 'Enter the address of the node this wallet should talk to.',
-    nodeUrl: 'Node URL (https://...)', nodeToken: 'Access token', connect: 'Connect', connecting: 'Connecting...',
-    welcome: 'Your Kovium wallet', welcomeText: 'Keys are created on this device. Nobody else ever sees them.',
-    create: 'Create new wallet', import: 'Import with 24 words',
-    pw: 'Password (min 8 characters)', pw2: 'Repeat password', pwShort: 'Password is too short', pwMismatch: 'Passwords do not match',
-    recTitle: 'Your 24 recovery words', recWarn: 'Write these words on paper and keep them private. Anyone with them can take your coins. If you lose them, the coins are lost forever.',
-    saved: 'I wrote the words down safely', cont: 'Continue', importTitle: 'Import wallet', importText: 'Type your 24 recovery words separated by spaces.',
-    badWords: 'The words are not valid. Check spelling and order.', needSaved: 'Please confirm that you saved the words',
-    unlock: 'Unlock', unlockTitle: 'Welcome back', wrongPw: 'Wrong password', balance: 'Total balance', pending: 'Pending', 
-    send: 'Send', receive: 'Receive', history: 'History', noTx: 'No transactions yet', to: 'Recipient address', amount: 'Amount (KOV)',
-    fee: 'Network fee', sendBtn: 'Send now', sending: 'Building and signing...', sentOk: 'Sent. It confirms in the next block.',
-    copy: 'Copy', copied: 'Copied', settings: 'Settings', back: 'Back', cancel: 'Cancel', online: 'Connected', offline: 'Node not reachable',
-    badAddr: 'This is not a valid kov1 address', badAmount: 'Enter a valid amount', noFunds: 'Not enough spendable balance (amount + fee)',
-    recvText: 'Share this address to receive KOV.', showWords: 'Show recovery words', delWallet: 'Remove wallet from this device',
-    delWarn: 'This deletes the wallet from this device. Without your 24 words the coins are lost. Continue?', save: 'Save',
-    inLbl: 'Received', outLbl: 'Sent', block: 'Block', mined: 'Mining reward', refunded: 'Returned to you', autoBack: 'Returns to you automatically if it is not accepted.', showAll: 'Show all', showLess: 'Show less', limitErr: 'This recipient already has the maximum of 5 reversible transfers waiting (per 24 hours). Send a normal transfer, or try again later.', height: 'Height', lock: 'Lock',
-    revLbl: 'Reversible transfer (receiver has 24 h to accept, otherwise it returns to you)', revMin: 'A reversible transfer must be at least 1 KOV',
-    revRefuse: 'This address refuses reversible transfers', pendIn: 'Waiting for you to accept', pendOut: 'Sent by you, not accepted yet',
-    accept: 'Accept all', reclaim: 'Take back', done: 'Submitted. It confirms in the next block.', hoursLeft: 'about {h} h left',
-    addrAccept: 'Main address (accepts normal and reversible transfers)', addrDirect: 'Direct-only address (refuses reversible transfers; for exchanges and bots)',
-    nothing: 'Nothing to do yet', refundIn: 'refund possible in', fixedSoon: 'locked shortly'
+    "welcome": "Your Kovium wallet",
+    "welcomeText": "Keys are created on this device. Nobody else ever sees them.",
+    "create": "Create new wallet",
+    "import": "Import with 24 words",
+    "pw": "PIN (4 digits)",
+    "pw2": "Repeat PIN",
+    "pwShort": "PIN must be exactly 4 digits",
+    "pwMismatch": "PINs do not match",
+    "recTitle": "Your 24 recovery words",
+    "recWarn": "Write these words on paper and keep them private. Anyone with them can take your coins. If you lose them, the coins are lost forever.",
+    "saved": "I wrote the words down safely",
+    "cont": "Continue",
+    "importTitle": "Import wallet",
+    "importText": "Type your 24 recovery words separated by spaces.",
+    "badWords": "The words are not valid. Check spelling and order.",
+    "needSaved": "Please confirm that you saved the words",
+    "unlock": "Unlock",
+    "unlockTitle": "Welcome back",
+    "wrongPw": "Wrong PIN",
+    "balance": "Total balance",
+    "pending": "Pending",
+    "send": "Send",
+    "receive": "Receive",
+    "history": "History",
+    "noTx": "No transactions yet",
+    "to": "Recipient address",
+    "amount": "Amount (KOV)",
+    "fee": "Network fee",
+    "sendBtn": "Send now",
+    "sending": "Building and signing...",
+    "sentOk": "Sent. It confirms in the next block.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "settings": "Settings",
+    "back": "Back",
+    "cancel": "Cancel",
+    "online": "Connected",
+    "offline": "Node not reachable",
+    "badAddr": "This is not a valid kov1 address",
+    "badAmount": "Enter a valid amount",
+    "noFunds": "Not enough spendable balance (amount + fee)",
+    "recvText": "Share this address to receive KOV.",
+    "showWords": "Show recovery words",
+    "delWallet": "Remove wallet from this device",
+    "delWarn": "This deletes the wallet from this device. Without your 24 words the coins are lost. Continue?",
+    "inLbl": "Received",
+    "outLbl": "Sent",
+    "block": "Block",
+    "mined": "Mining reward",
+    "refunded": "Returned to you",
+    "autoBack": "Returns to you automatically if it is not accepted.",
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "limitErr": "This recipient already has the maximum of 5 reversible transfers waiting (per 24 hours). Send a normal transfer, or try again later.",
+    "height": "Height",
+    "lock": "Lock",
+    "revLbl": "Reversible transfer (receiver has 24 h to accept, otherwise it returns to you)",
+    "revMin": "A reversible transfer must be at least 1 KOV",
+    "revRefuse": "This address refuses reversible transfers",
+    "pendIn": "Waiting for you to accept",
+    "pendOut": "Sent by you, not accepted yet",
+    "accept": "Accept all",
+    "reclaim": "Take back",
+    "done": "Submitted. It confirms in the next block.",
+    "hoursLeft": "about {h} h left",
+    "addrAccept": "Main address (accepts normal and reversible transfers)",
+    "addrDirect": "Direct-only address (refuses reversible transfers; for exchanges and bots)",
+    "nothing": "Nothing to do yet",
+    "refundIn": "refund possible in",
+    "fixedSoon": "locked shortly",
+    "language": "Language",
+    "tooMany": "Too many attempts. Try again in {s} seconds.",
+    "langName": "English"
   },
-  ar: {
-    nodeTitle: 'الاتصال بنواة Kovium', nodeText: 'أدخل عنوان النواة التي ستتصل بها المحفظة.',
-    nodeUrl: 'رابط النواة (https://...)', nodeToken: 'رمز الدخول', connect: 'اتصال', connecting: 'جارٍ الاتصال...',
-    welcome: 'محفظتك في Kovium', welcomeText: 'المفاتيح تُنشأ على جهازك فقط ولا يراها أحد.',
-    create: 'إنشاء محفظة جديدة', import: 'استيراد بـ 24 كلمة',
-    pw: 'كلمة المرور (8 أحرف على الأقل)', pw2: 'أعد كلمة المرور', pwShort: 'كلمة المرور قصيرة', pwMismatch: 'كلمتا المرور غير متطابقتين',
-    recTitle: 'كلمات الاسترجاع الـ 24', recWarn: 'اكتب هذه الكلمات على ورقة واحفظها سراً. من يملكها يستطيع أخذ عملاتك، وإن ضاعت ضاعت العملات للأبد.',
-    saved: 'كتبت الكلمات وحفظتها في مكان آمن', cont: 'متابعة', importTitle: 'استيراد محفظة', importText: 'اكتب كلمات الاسترجاع الـ 24 تفصل بينها مسافات.',
-    badWords: 'الكلمات غير صحيحة. راجع الإملاء والترتيب.', needSaved: 'أكّد أنك حفظت الكلمات',
-    unlock: 'فتح', unlockTitle: 'أهلاً بعودتك', wrongPw: 'كلمة المرور خاطئة', balance: 'إجمالي الرصيد', pending: 'قيد التأكيد',
-    send: 'إرسال', receive: 'استلام', history: 'السجل', noTx: 'لا توجد معاملات بعد', to: 'عنوان المستلم', amount: 'المبلغ (KOV)',
-    fee: 'رسوم الشبكة', sendBtn: 'إرسال الآن', sending: 'جارٍ البناء والتوقيع...', sentOk: 'تم الإرسال، وسيتأكد في الكتلة القادمة.',
-    copy: 'نسخ', copied: 'تم النسخ', settings: 'الإعدادات', back: 'رجوع', cancel: 'إلغاء', online: 'متصل', offline: 'النواة غير متاحة',
-    badAddr: 'هذا ليس عنوان kov1 صحيحاً', badAmount: 'أدخل مبلغاً صحيحاً', noFunds: 'الرصيد القابل للإنفاق لا يكفي (المبلغ + الرسوم)',
-    recvText: 'شارك هذا العنوان لاستلام KOV.', showWords: 'إظهار كلمات الاسترجاع', delWallet: 'حذف المحفظة من هذا الجهاز',
-    delWarn: 'سيتم حذف المحفظة من هذا الجهاز. بدون كلماتك الـ 24 تضيع العملات. هل تتابع؟', save: 'حفظ',
-    inLbl: 'استلام', outLbl: 'إرسال', block: 'الكتلة', mined: 'مكافأة تعدين', refunded: 'عادت إليك', autoBack: 'ترجع إليك تلقائياً إن لم تُقبل.', showAll: 'عرض الكل', showLess: 'عرض أقل', limitErr: 'هذا المستلم وصل للحد الأقصى: 5 تحويلات معلّقة كل 24 ساعة. أرسل تحويلاً عادياً أو حاول لاحقاً.', height: 'الارتفاع', lock: 'قفل',
-    revLbl: 'تحويل قابل للاسترجاع (للمستلم 24 ساعة ليقبله، وإلا يعود إليك)', revMin: 'التحويل القابل للاسترجاع لا يقل عن 1 KOV',
-    revRefuse: 'هذا العنوان يرفض التحويلات القابلة للاسترجاع', pendIn: 'بانتظار قبولك', pendOut: 'أرسلتها ولم تُقبل بعد',
-    accept: 'قبول الكل', reclaim: 'استرجاع', done: 'تم الإرسال، وسيتأكد في الكتلة القادمة.', hoursLeft: 'متبقي نحو {h} ساعة',
-    addrAccept: 'العنوان الرئيسي (يقبل التحويلات العادية والقابلة للاسترجاع)', addrDirect: 'عنوان مباشر فقط (يرفض القابلة للاسترجاع؛ للمنصات والبوتات)',
-    nothing: 'لا شيء بعد', refundIn: 'الاسترجاع ممكن بعد', fixedSoon: 'سيُقفل قريباً'
+  fr: {
+    "welcome": "Votre portefeuille Kovium",
+    "welcomeText": "Les clés sont créées sur cet appareil. Personne d’autre ne les voit jamais.",
+    "create": "Créer un portefeuille",
+    "import": "Importer avec 24 mots",
+    "pw": "Code PIN (4 chiffres)",
+    "pw2": "Répétez le PIN",
+    "pwShort": "Le PIN doit comporter exactement 4 chiffres",
+    "pwMismatch": "Les PIN ne correspondent pas",
+    "recTitle": "Vos 24 mots de récupération",
+    "recWarn": "Écrivez ces mots sur papier et gardez-les secrets. Quiconque les possède peut prendre vos pièces. Si vous les perdez, les pièces sont perdues pour toujours.",
+    "saved": "J’ai noté les mots en lieu sûr",
+    "cont": "Continuer",
+    "importTitle": "Importer un portefeuille",
+    "importText": "Saisissez vos 24 mots de récupération séparés par des espaces.",
+    "badWords": "Les mots ne sont pas valides. Vérifiez l’orthographe et l’ordre.",
+    "needSaved": "Confirmez que vous avez noté les mots",
+    "unlock": "Déverrouiller",
+    "unlockTitle": "Bon retour",
+    "wrongPw": "PIN incorrect",
+    "balance": "Solde total",
+    "pending": "En attente",
+    "send": "Envoyer",
+    "receive": "Recevoir",
+    "history": "Historique",
+    "noTx": "Aucune transaction",
+    "to": "Adresse du destinataire",
+    "amount": "Montant (KOV)",
+    "fee": "Frais de réseau",
+    "sendBtn": "Envoyer maintenant",
+    "sending": "Construction et signature…",
+    "sentOk": "Envoyé. Confirmation au prochain bloc.",
+    "copy": "Copier",
+    "copied": "Copié",
+    "settings": "Paramètres",
+    "back": "Retour",
+    "cancel": "Annuler",
+    "online": "Connecté",
+    "offline": "Nœud injoignable",
+    "badAddr": "Ce n’est pas une adresse kov1 valide",
+    "badAmount": "Saisissez un montant valide",
+    "noFunds": "Solde disponible insuffisant (montant + frais)",
+    "recvText": "Partagez cette adresse pour recevoir des KOV.",
+    "showWords": "Afficher les mots de récupération",
+    "delWallet": "Supprimer le portefeuille de cet appareil",
+    "delWarn": "Cela supprime le portefeuille de cet appareil. Sans vos 24 mots, les pièces sont perdues. Continuer ?",
+    "inLbl": "Reçu",
+    "outLbl": "Envoyé",
+    "block": "Bloc",
+    "mined": "Récompense de minage",
+    "refunded": "Retourné à vous",
+    "autoBack": "Revient automatiquement à vous s’il n’est pas accepté.",
+    "showAll": "Tout afficher",
+    "showLess": "Afficher moins",
+    "limitErr": "Ce destinataire a déjà 5 transferts réversibles en attente (par 24 h). Envoyez un transfert normal ou réessayez plus tard.",
+    "height": "Hauteur",
+    "lock": "Verrouiller",
+    "revLbl": "Transfert réversible (le destinataire a 24 h pour l’accepter, sinon il vous revient)",
+    "revMin": "Un transfert réversible doit être d’au moins 1 KOV",
+    "revRefuse": "Cette adresse refuse les transferts réversibles",
+    "pendIn": "En attente de votre acceptation",
+    "pendOut": "Envoyé par vous, pas encore accepté",
+    "accept": "Tout accepter",
+    "reclaim": "Reprendre",
+    "done": "Envoyé. Confirmation au prochain bloc.",
+    "hoursLeft": "environ {h} h restantes",
+    "addrAccept": "Adresse principale (accepte les transferts normaux et réversibles)",
+    "addrDirect": "Adresse directe uniquement (refuse les transferts réversibles ; pour plateformes et bots)",
+    "nothing": "Rien à faire pour l’instant",
+    "refundIn": "remboursement possible dans",
+    "fixedSoon": "verrouillé bientôt",
+    "language": "Langue",
+    "tooMany": "Trop de tentatives. Réessayez dans {s} secondes.",
+    "langName": "Français"
+  },
+  pt: {
+    "welcome": "Sua carteira Kovium",
+    "welcomeText": "As chaves são criadas neste dispositivo. Ninguém mais as vê.",
+    "create": "Criar carteira",
+    "import": "Importar com 24 palavras",
+    "pw": "PIN (4 dígitos)",
+    "pw2": "Repita o PIN",
+    "pwShort": "O PIN deve ter exatamente 4 dígitos",
+    "pwMismatch": "Os PINs não coincidem",
+    "recTitle": "Suas 24 palavras de recuperação",
+    "recWarn": "Escreva estas palavras em papel e mantenha-as em segredo. Quem as tiver pode levar suas moedas. Se as perder, as moedas se perdem para sempre.",
+    "saved": "Anotei as palavras em local seguro",
+    "cont": "Continuar",
+    "importTitle": "Importar carteira",
+    "importText": "Digite suas 24 palavras de recuperação separadas por espaços.",
+    "badWords": "As palavras não são válidas. Verifique a ortografia e a ordem.",
+    "needSaved": "Confirme que guardou as palavras",
+    "unlock": "Desbloquear",
+    "unlockTitle": "Bem-vindo de volta",
+    "wrongPw": "PIN incorreto",
+    "balance": "Saldo total",
+    "pending": "Pendente",
+    "send": "Enviar",
+    "receive": "Receber",
+    "history": "Histórico",
+    "noTx": "Nenhuma transação ainda",
+    "to": "Endereço do destinatário",
+    "amount": "Valor (KOV)",
+    "fee": "Taxa da rede",
+    "sendBtn": "Enviar agora",
+    "sending": "Construindo e assinando…",
+    "sentOk": "Enviado. Confirma no próximo bloco.",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "settings": "Configurações",
+    "back": "Voltar",
+    "cancel": "Cancelar",
+    "online": "Conectado",
+    "offline": "Nó inacessível",
+    "badAddr": "Este não é um endereço kov1 válido",
+    "badAmount": "Digite um valor válido",
+    "noFunds": "Saldo disponível insuficiente (valor + taxa)",
+    "recvText": "Compartilhe este endereço para receber KOV.",
+    "showWords": "Mostrar palavras de recuperação",
+    "delWallet": "Remover carteira deste dispositivo",
+    "delWarn": "Isto apaga a carteira deste dispositivo. Sem suas 24 palavras, as moedas se perdem. Continuar?",
+    "inLbl": "Recebido",
+    "outLbl": "Enviado",
+    "block": "Bloco",
+    "mined": "Recompensa de mineração",
+    "refunded": "Devolvido a você",
+    "autoBack": "Volta para você automaticamente se não for aceito.",
+    "showAll": "Mostrar tudo",
+    "showLess": "Mostrar menos",
+    "limitErr": "Este destinatário já tem 5 transferências reversíveis pendentes (por 24 h). Envie uma transferência normal ou tente mais tarde.",
+    "height": "Altura",
+    "lock": "Bloquear",
+    "revLbl": "Transferência reversível (o destinatário tem 24 h para aceitar, senão volta para você)",
+    "revMin": "Uma transferência reversível deve ser de pelo menos 1 KOV",
+    "revRefuse": "Este endereço recusa transferências reversíveis",
+    "pendIn": "Aguardando sua aceitação",
+    "pendOut": "Enviado por você, ainda não aceito",
+    "accept": "Aceitar tudo",
+    "reclaim": "Recuperar",
+    "done": "Enviado. Confirma no próximo bloco.",
+    "hoursLeft": "cerca de {h} h restantes",
+    "addrAccept": "Endereço principal (aceita transferências normais e reversíveis)",
+    "addrDirect": "Endereço somente direto (recusa reversíveis; para corretoras e bots)",
+    "nothing": "Nada a fazer ainda",
+    "refundIn": "reembolso possível em",
+    "fixedSoon": "bloqueia em breve",
+    "language": "Idioma",
+    "tooMany": "Muitas tentativas. Tente novamente em {s} segundos.",
+    "langName": "Português"
+  },
+  zh: {
+    "welcome": "您的 Kovium 钱包",
+    "welcomeText": "密钥在此设备上生成，其他人永远看不到。",
+    "create": "创建新钱包",
+    "import": "用 24 个单词导入",
+    "pw": "PIN 码（4 位数字）",
+    "pw2": "再次输入 PIN 码",
+    "pwShort": "PIN 码必须是 4 位数字",
+    "pwMismatch": "两次输入的 PIN 码不一致",
+    "recTitle": "您的 24 个恢复单词",
+    "recWarn": "请把这些单词抄在纸上并妥善保密。任何人拥有它们都可以拿走您的币。如果丢失，币将永久丢失。",
+    "saved": "我已安全地抄写了这些单词",
+    "cont": "继续",
+    "importTitle": "导入钱包",
+    "importText": "输入您的 24 个恢复单词，用空格分隔。",
+    "badWords": "单词无效。请检查拼写和顺序。",
+    "needSaved": "请确认您已保存这些单词",
+    "unlock": "解锁",
+    "unlockTitle": "欢迎回来",
+    "wrongPw": "PIN 码错误",
+    "balance": "总余额",
+    "pending": "待确认",
+    "send": "发送",
+    "receive": "接收",
+    "history": "历史记录",
+    "noTx": "暂无交易",
+    "to": "收款地址",
+    "amount": "金额 (KOV)",
+    "fee": "网络费用",
+    "sendBtn": "立即发送",
+    "sending": "正在构建并签名…",
+    "sentOk": "已发送，将在下一个区块确认。",
+    "copy": "复制",
+    "copied": "已复制",
+    "settings": "设置",
+    "back": "返回",
+    "cancel": "取消",
+    "online": "已连接",
+    "offline": "无法连接节点",
+    "badAddr": "这不是有效的 kov1 地址",
+    "badAmount": "请输入有效金额",
+    "noFunds": "可用余额不足（金额 + 费用）",
+    "recvText": "分享此地址以接收 KOV。",
+    "showWords": "显示恢复单词",
+    "delWallet": "从此设备移除钱包",
+    "delWarn": "这将从此设备删除钱包。没有 24 个单词，币将丢失。是否继续？",
+    "inLbl": "收到",
+    "outLbl": "发出",
+    "block": "区块",
+    "mined": "挖矿奖励",
+    "refunded": "已退回给您",
+    "autoBack": "如果未被接受，将自动退回给您。",
+    "showAll": "显示全部",
+    "showLess": "收起",
+    "limitErr": "该收款人已有 5 笔可撤销转账在等待（每 24 小时）。请发送普通转账，或稍后再试。",
+    "height": "高度",
+    "lock": "锁定",
+    "revLbl": "可撤销转账（收款人有 24 小时接受，否则退回给您）",
+    "revMin": "可撤销转账至少为 1 KOV",
+    "revRefuse": "该地址拒绝可撤销转账",
+    "pendIn": "等待您接受",
+    "pendOut": "您已发出，尚未被接受",
+    "accept": "全部接受",
+    "reclaim": "取回",
+    "done": "已提交，将在下一个区块确认。",
+    "hoursLeft": "约剩 {h} 小时",
+    "addrAccept": "主地址（接受普通和可撤销转账）",
+    "addrDirect": "仅直接转账地址（拒绝可撤销转账；适用于交易所和机器人）",
+    "nothing": "暂无可操作项",
+    "refundIn": "可退款时间",
+    "fixedSoon": "即将锁定",
+    "language": "语言",
+    "tooMany": "尝试次数过多，请在 {s} 秒后重试。",
+    "langName": "中文"
+  },
+  de: {
+    "welcome": "Ihre Kovium-Wallet",
+    "welcomeText": "Die Schlüssel werden auf diesem Gerät erzeugt. Niemand sonst sieht sie je.",
+    "create": "Neue Wallet erstellen",
+    "import": "Mit 24 Wörtern importieren",
+    "pw": "PIN (4 Ziffern)",
+    "pw2": "PIN wiederholen",
+    "pwShort": "Die PIN muss genau 4 Ziffern haben",
+    "pwMismatch": "Die PINs stimmen nicht überein",
+    "recTitle": "Ihre 24 Wiederherstellungswörter",
+    "recWarn": "Schreiben Sie diese Wörter auf Papier und halten Sie sie geheim. Wer sie hat, kann Ihre Coins nehmen. Gehen sie verloren, sind die Coins für immer weg.",
+    "saved": "Ich habe die Wörter sicher notiert",
+    "cont": "Weiter",
+    "importTitle": "Wallet importieren",
+    "importText": "Geben Sie Ihre 24 Wiederherstellungswörter durch Leerzeichen getrennt ein.",
+    "badWords": "Die Wörter sind ungültig. Prüfen Sie Schreibweise und Reihenfolge.",
+    "needSaved": "Bitte bestätigen Sie, dass Sie die Wörter gesichert haben",
+    "unlock": "Entsperren",
+    "unlockTitle": "Willkommen zurück",
+    "wrongPw": "Falsche PIN",
+    "balance": "Gesamtguthaben",
+    "pending": "Ausstehend",
+    "send": "Senden",
+    "receive": "Empfangen",
+    "history": "Verlauf",
+    "noTx": "Noch keine Transaktionen",
+    "to": "Empfängeradresse",
+    "amount": "Betrag (KOV)",
+    "fee": "Netzwerkgebühr",
+    "sendBtn": "Jetzt senden",
+    "sending": "Wird erstellt und signiert…",
+    "sentOk": "Gesendet. Bestätigung im nächsten Block.",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "settings": "Einstellungen",
+    "back": "Zurück",
+    "cancel": "Abbrechen",
+    "online": "Verbunden",
+    "offline": "Knoten nicht erreichbar",
+    "badAddr": "Das ist keine gültige kov1-Adresse",
+    "badAmount": "Geben Sie einen gültigen Betrag ein",
+    "noFunds": "Nicht genug verfügbares Guthaben (Betrag + Gebühr)",
+    "recvText": "Teilen Sie diese Adresse, um KOV zu empfangen.",
+    "showWords": "Wiederherstellungswörter anzeigen",
+    "delWallet": "Wallet von diesem Gerät entfernen",
+    "delWarn": "Dadurch wird die Wallet von diesem Gerät gelöscht. Ohne Ihre 24 Wörter sind die Coins verloren. Fortfahren?",
+    "inLbl": "Empfangen",
+    "outLbl": "Gesendet",
+    "block": "Block",
+    "mined": "Mining-Belohnung",
+    "refunded": "An Sie zurückgegeben",
+    "autoBack": "Kommt automatisch zu Ihnen zurück, wenn es nicht angenommen wird.",
+    "showAll": "Alle anzeigen",
+    "showLess": "Weniger anzeigen",
+    "limitErr": "Dieser Empfänger hat bereits 5 umkehrbare Überweisungen ausstehend (pro 24 h). Senden Sie eine normale Überweisung oder versuchen Sie es später.",
+    "height": "Höhe",
+    "lock": "Sperren",
+    "revLbl": "Umkehrbare Überweisung (der Empfänger hat 24 h zur Annahme, sonst geht sie an Sie zurück)",
+    "revMin": "Eine umkehrbare Überweisung muss mindestens 1 KOV betragen",
+    "revRefuse": "Diese Adresse lehnt umkehrbare Überweisungen ab",
+    "pendIn": "Wartet auf Ihre Annahme",
+    "pendOut": "Von Ihnen gesendet, noch nicht angenommen",
+    "accept": "Alle annehmen",
+    "reclaim": "Zurückholen",
+    "done": "Übermittelt. Bestätigung im nächsten Block.",
+    "hoursLeft": "noch etwa {h} h",
+    "addrAccept": "Hauptadresse (akzeptiert normale und umkehrbare Überweisungen)",
+    "addrDirect": "Nur-direkt-Adresse (lehnt umkehrbare ab; für Börsen und Bots)",
+    "nothing": "Noch nichts zu tun",
+    "refundIn": "Rückerstattung möglich in",
+    "fixedSoon": "wird bald gesperrt",
+    "language": "Sprache",
+    "tooMany": "Zu viele Versuche. Versuchen Sie es in {s} Sekunden erneut.",
+    "langName": "Deutsch"
   }
 };
-let lang = localStorage.getItem(LS.lang) || ((navigator.language || '').startsWith('ar') ? 'ar' : 'en');
-const t = (k) => T[lang][k] || k;
+const LANGS = ['en', 'zh', 'fr', 'de', 'pt'];
+const detectLang = () => { const l = (navigator.language || 'en').slice(0, 2).toLowerCase(); return LANGS.includes(l) ? l : 'en'; };
+let lang = localStorage.getItem(LS.lang); if (!LANGS.includes(lang)) lang = detectLang();
+const t = (k) => T[lang][k] || T.en[k] || k;
 
 // ---------- small helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -245,40 +576,28 @@ async function doSettle(kind) {
 // ---------- views ----------
 let view = 'boot', poll = null;
 const app = () => $('#app');
+function langSelect(id) {
+  return `<select class="pill" id="${id}" aria-label="${esc(t('language'))}">${LANGS.map((l) => `<option value="${l}"${l === lang ? ' selected' : ''}>${esc(T[l].langName)}</option>`).join('')}</select>`;
+}
+function setLang(l) { lang = l; localStorage.setItem(LS.lang, lang); go(view); }
 function shell(inner, opts = {}) {
-  const dir = lang === 'ar' ? 'rtl' : 'ltr';
-  document.documentElement.dir = dir; document.documentElement.lang = lang;
+  document.documentElement.dir = 'ltr'; document.documentElement.lang = lang;
   app().innerHTML = `<div class="top"><div class="brand"><img src="logo.png" alt=""><span>Kovium</span></div>
-    <div style="display:flex;gap:8px">${opts.lock ? `<button class="pill" id="b-lock">${t('lock')}</button>` : ''}<button class="pill" id="b-lang">${lang === 'ar' ? 'EN' : 'عربي'}</button></div></div>${inner}`;
-  $('#b-lang').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; localStorage.setItem(LS.lang, lang); go(view); };
+    <div style="display:flex;gap:8px">${opts.lock ? `<button class="pill" id="b-lock">${t('lock')}</button>` : langSelect('b-lang')}</div></div>${inner}`;
+  if (!opts.lock) $('#b-lang').onchange = (e) => setLang(e.target.value);
   if (opts.lock) $('#b-lock').onclick = () => { S.seedHex = null; clearInterval(poll); go('unlock'); };
 }
 function go(v, data) {
   view = v; clearInterval(poll);
-  ({ setup: vSetup, welcome: vWelcome, create: vCreate, import: vImport, unlock: vUnlock, home: vHome, settings: vSettings })[v](data);
-}
-
-function vSetup() {
-  shell(`<div class="card"><h2>${t('nodeTitle')}</h2><p>${t('nodeText')}</p>
-    <input id="f-url" placeholder="${t('nodeUrl')}" value="${esc(localStorage.getItem(LS.node) || '')}" autocapitalize="off" autocomplete="off">
-    <input id="f-tok" placeholder="${t('nodeToken')}" value="${esc(localStorage.getItem(LS.token) || '')}" autocapitalize="off" autocomplete="off">
-    <button class="btn" id="b-go">${t('connect')}</button></div>`);
-  $('#b-go').onclick = async () => {
-    const url = $('#f-url').value.trim().replace(/\/+$/, ''), tok = $('#f-tok').value.trim();
-    if (!/^https?:\/\//.test(url)) return toast(t('nodeUrl'));
-    $('#b-go').textContent = t('connecting'); $('#b-go').disabled = true;
-    localStorage.setItem(LS.node, url); localStorage.setItem(LS.token, tok);
-    try { await rpc('getblockchaininfo'); go(S.seedHex ? 'home' : localStorage.getItem(LS.vault) ? 'unlock' : 'welcome'); }
-    catch (e) { toast(t('offline') + ': ' + e.message); $('#b-go').textContent = t('connect'); $('#b-go').disabled = false; }
-  };
+  ({ welcome: vWelcome, create: vCreate, import: vImport, unlock: vUnlock, home: vHome, settings: vSettings, history: vHistory })[v](data);
 }
 
 function vWelcome() {
   shell(`<div class="card hero"><h2>${t('welcome')}</h2><p>${t('welcomeText')}</p></div>
     <button class="btn" id="b-new" style="margin-bottom:12px">${t('create')}</button>
     <button class="btn sec" id="b-imp">${t('import')}</button>
-    <div style="text-align:center;margin-top:14px"><button class="link" id="b-node">${t('settings')}</button></div>`);
-  $('#b-new').onclick = () => go('create'); $('#b-imp').onclick = () => go('import'); $('#b-node').onclick = () => go('setup');
+`);
+  $('#b-new').onclick = () => go('create'); $('#b-imp').onclick = () => go('import');
 }
 
 async function vCreate(state) {
@@ -286,15 +605,15 @@ async function vCreate(state) {
   shell(`<div class="card"><h2>${t('recTitle')}</h2><div class="warn">${t('recWarn')}</div>
     <div class="words">${state.words.map((w, i) => `<div><b>${i + 1}</b>${w}</div>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="f-ok"><span>${t('saved')}</span></label>
-    <input id="f-pw" type="password" placeholder="${t('pw')}" autocomplete="new-password">
-    <input id="f-pw2" type="password" placeholder="${t('pw2')}" autocomplete="new-password">
+    <input id="f-pw" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${t('pw')}" autocomplete="new-password">
+    <input id="f-pw2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${t('pw2')}" autocomplete="new-password">
     <button class="btn" id="b-go">${t('cont')}</button></div>
     <div style="text-align:center"><button class="link" id="b-back">${t('back')}</button></div>`);
   $('#b-back').onclick = () => go('welcome');
   $('#b-go').onclick = async () => {
     const pw = $('#f-pw').value;
     if (!$('#f-ok').checked) return toast(t('needSaved'));
-    if (pw.length < 8) return toast(t('pwShort'));
+    if (!/^\d{4}$/.test(pw)) return toast(t('pwShort'));
     if (pw !== $('#f-pw2').value) return toast(t('pwMismatch'));
     $('#b-go').disabled = true;
     const seedHex = hex(state.ent);
@@ -305,8 +624,8 @@ async function vCreate(state) {
 function vImport() {
   shell(`<div class="card"><h2>${t('importTitle')}</h2><p>${t('importText')}</p>
     <textarea id="f-w" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-    <input id="f-pw" type="password" placeholder="${t('pw')}" autocomplete="new-password">
-    <input id="f-pw2" type="password" placeholder="${t('pw2')}" autocomplete="new-password">
+    <input id="f-pw" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${t('pw')}" autocomplete="new-password">
+    <input id="f-pw2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${t('pw2')}" autocomplete="new-password">
     <button class="btn" id="b-go">${t('cont')}</button></div>
     <div style="text-align:center"><button class="link" id="b-back">${t('back')}</button></div>`);
   $('#b-back').onclick = () => go('welcome');
@@ -315,7 +634,7 @@ function vImport() {
     const pw = $('#f-pw').value;
     const ent = await wordsToEntropy(words);
     if (!ent) return toast(t('badWords'));
-    if (pw.length < 8) return toast(t('pwShort'));
+    if (!/^\d{4}$/.test(pw)) return toast(t('pwShort'));
     if (pw !== $('#f-pw2').value) return toast(t('pwMismatch'));
     $('#b-go').disabled = true;
     const seedHex = hex(ent);
@@ -323,31 +642,37 @@ function vImport() {
   };
 }
 
+function failState() { try { const f = JSON.parse(localStorage.getItem(LS.fail)); return { n: f.n || 0, until: f.until || 0 }; } catch { return { n: 0, until: 0 }; } }
 function vUnlock() {
   shell(`<div class="card"><h2>${t('unlockTitle')}</h2>
-    <input id="f-pw" type="password" placeholder="${t('pw').split(' (')[0]}" autocomplete="current-password">
+    <input id="f-pw" type="password" inputmode="numeric" placeholder="${t('pw').split(' (')[0]}" autocomplete="current-password">
     <button class="btn" id="b-go">${t('unlock')}</button></div>
-    <div style="text-align:center"><button class="link" id="b-node">${t('settings')}</button></div>`);
-  $('#b-node').onclick = () => go('setup');
+`);
   const run = async () => {
+    const f = failState(), wait = Math.ceil((f.until - Date.now()) / 1000);
+    if (wait > 0) return toast(t('tooMany').replace('{s}', wait));
     $('#b-go').disabled = true;
-    try { startWallet(await openVault($('#f-pw').value)); go('home'); }
-    catch { toast(t('wrongPw')); $('#b-go').disabled = false; }
+    try { startWallet(await openVault($('#f-pw').value)); localStorage.removeItem(LS.fail); go('home'); }
+    catch { const n = f.n + 1; localStorage.setItem(LS.fail, JSON.stringify({ n, until: n >= 5 ? Date.now() + 30000 * Math.min(n - 4, 10) : 0 })); toast(t('wrongPw')); $('#b-go').disabled = false; }
   };
   $('#b-go').onclick = run; $('#f-pw').onkeydown = (e) => { if (e.key === 'Enter') run(); };
 }
 
-let histAll = false;
-function histHTML() {
+function histHTML(full) {
   const all = getHist().slice().reverse();
   if (!all.length) return `<div class="empty">${t('noTx')}</div>`;
-  const h = histAll ? all : all.slice(0, 4);
+  const h = full ? all : all.slice(0, 4);
   const who = (x) => x.dir === 'out' ? esc(short(x.to || '')) : (x.from ? esc(short(x.from)) : (x.cb ? t('mined') : (x.rf ? t('refunded') : '')));
   const rows = h.map((x) => `<div class="tx"><div><div>${x.dir === 'in' ? t('inLbl') : t('outLbl')}</div>
     <small>${who(x)}</small></div>
     <div class="a ${x.dir}">${x.dir === 'in' ? '+' : '-'}${fmt(BigInt(x.amt))} KOV</div></div>`).join('');
-  const more = all.length > 4 ? `<button class="btn sec" id="h-more" style="width:100%;margin-top:12px">${histAll ? t('showLess') : t('showAll') + ' (' + all.length + ')'}</button>` : '';
+  const more = !full && all.length > 4 ? `<button class="btn sec" id="h-more" style="width:100%;margin-top:12px">${t('showAll') + ' (' + all.length + ')'}</button>` : '';
   return rows + more;
+}
+function vHistory() {
+  shell(`<div class="card"><h2>${t('history')}</h2><div>${histHTML(true)}</div></div>
+    <div style="text-align:center"><button class="link" id="b-back">${t('back')}</button></div>`);
+  $('#b-back').onclick = () => go(S.seedHex ? 'home' : 'unlock');
 }
 function paintHome() {
   if (view !== 'home' || !$('#h-bal')) return;
@@ -355,7 +680,7 @@ function paintHome() {
   $('#h-pend').textContent = S.pending > 0n ? `${t('pending')}: ${fmt(S.pending)} KOV` : '';
   $('#h-st').innerHTML = `<span class="dot ${S.online ? 'on' : ''}"></span>${S.online ? t('online') + ' · ' + t('height') + ' ' + S.height : t('offline')}`;
   $('#h-hist').innerHTML = histHTML();
-  const moreBtn = $('#h-more'); if (moreBtn) moreBtn.onclick = () => { histAll = !histAll; paintHome(); };
+  const moreBtn = $('#h-more'); if (moreBtn) moreBtn.onclick = () => go('history');
   const sum = (l) => l.reduce((a, x) => a + BigInt(x.amount), 0n);
   const hrs = (l) => { const m = Math.min(...l.map((x) => x.left || 0)); return Math.max(1, Math.ceil((m * BLOCK_SECS) / 3600)); };
   const box = $('#h-pend-box'); let html = '';
@@ -420,15 +745,12 @@ function sendSheet() {
 }
 
 function vSettings() {
-  shell(`<div class="card"><h2>${t('nodeTitle')}</h2>
-    <input id="f-url" value="${esc(localStorage.getItem(LS.node) || '')}" autocapitalize="off">
-    <input id="f-tok" value="${esc(localStorage.getItem(LS.token) || '')}" autocapitalize="off">
-    <button class="btn" id="b-save">${t('save')}</button></div>
+  shell(`<div class="card"><h2>${t('language')}</h2>${langSelect('s-lang')}</div>
     <div class="card"><button class="btn sec" id="b-words">${t('showWords')}</button></div>
     <div class="card"><button class="btn bad" id="b-del">${t('delWallet')}</button></div>
     <div style="text-align:center"><button class="link" id="b-back">${t('back')}</button></div>`);
+  $('#s-lang').onchange = (e) => setLang(e.target.value);
   $('#b-back').onclick = () => go('home');
-  $('#b-save').onclick = () => { localStorage.setItem(LS.node, $('#f-url').value.trim().replace(/\/+$/, '')); localStorage.setItem(LS.token, $('#f-tok').value.trim()); toast('OK'); };
   $('#b-words').onclick = () => {
     const m = sheet(`<h2>${t('showWords')}</h2><input id="m-pw" type="password" placeholder="${t('pw').split(' (')[0]}"><div id="m-out"></div><button class="btn" id="m-go">${t('unlock')}</button>`);
     $('#m-go', m).onclick = async () => {

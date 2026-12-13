@@ -43,5 +43,9 @@ textarea{min-height:110px;resize:vertical}
 .sheet{background:var(--card);border-top:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px;width:100%;max-width:480px;max-height:92vh;overflow:auto;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--bad);margin-inline-end:6px}
 .dot.on{background:var(--ok)}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));background:#0e1736;border:1px solid var(--pri);color:var(--tx);padding:12px 18px;border-radius:14px;font-size:14px;max-width:90%;display:none;z-index:20;text-align:center}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#0e1736;border:1px solid var(--pri);color:var(--tx);padding:12px 18px;border-radius:14px;font-size:14px;max-width:90%;display:none;z-index:20;text-align:center}
 .link{color:var(--pri2);background:none;border:0;padding:6px;font-size:14px}
+
+select.pill{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;cursor:pointer;text-align:center}
+select.pill option{color:#000}
+#toast{pointer-events:none}
