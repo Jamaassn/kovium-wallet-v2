@@ -582,7 +582,7 @@ function langSelect(id) {
 function setLang(l) { lang = l; localStorage.setItem(LS.lang, lang); go(view); }
 function shell(inner, opts = {}) {
   document.documentElement.dir = 'ltr'; document.documentElement.lang = lang;
-  app().innerHTML = `<div class="top"><div class="brand"><img src="logo.png" alt=""><span>Kovium</span></div>
+  app().innerHTML = `<div class="top"><div class="brand"><img src="logo.png" alt=""><span>Kovium</span><em>Wallet</em></div>
     <div style="display:flex;gap:8px">${opts.lock ? `<button class="pill" id="b-lock">${t('lock')}</button>` : langSelect('b-lang')}</div></div>${inner}`;
   if (!opts.lock) $('#b-lang').onchange = (e) => setLang(e.target.value);
   if (opts.lock) $('#b-lock').onclick = () => { S.seedHex = null; clearInterval(poll); go('unlock'); };
@@ -593,9 +593,9 @@ function go(v, data) {
 }
 
 function vWelcome() {
-  shell(`<div class="card hero"><h2>${t('welcome')}</h2><p>${t('welcomeText')}</p></div>
-    <button class="btn" id="b-new" style="margin-bottom:12px">${t('create')}</button>
-    <button class="btn sec" id="b-imp">${t('import')}</button>
+  shell(`<div class="landing"><div class="land-hero"><img class="medal" src="logo.png" alt=""><div class="eyebrow">KOVIUM · KOV</div><h1>${t('welcome')}</h1><p>${t('welcomeText')}</p>
+    <div class="cta"><button class="btn" id="b-new">${t('create')}</button><button class="btn sec" id="b-imp">${t('import')}</button></div>
+    <div class="chips"><span>Open source</span><span>Self-custody</span><span>ML-DSA-65</span><span>No account</span></div></div></div>
 `);
   $('#b-new').onclick = () => go('create'); $('#b-imp').onclick = () => go('import');
 }
@@ -698,13 +698,14 @@ function paintHome() {
   }
 }
 function vHome() {
-  shell(`<div class="card hero"><div class="lbl">${t('balance')}</div><div class="bal" id="h-bal">0.00<small>KOV</small></div>
+  shell(`<div class="home"><div class="col-main"><div class="card hero"><div class="lbl">${t('balance')}</div><div class="bal" id="h-bal">0.00<small>KOV</small></div>
     <div class="sub" id="h-pend"></div><div class="sub" id="h-st"></div>
     <div class="addr"><span>${short(S.address)}</span><button class="pill" id="b-copy">${t('copy')}</button></div></div>
     <div id="h-pend-box"></div>
-    <div class="row" style="margin-bottom:14px"><button class="big" id="b-send"><span>↗</span>${t('send')}</button><button class="big" id="b-recv"><span>↙</span>${t('receive')}</button></div>
-    <div class="card"><h2>${t('history')}</h2><div id="h-hist"></div></div>
-    <div style="text-align:center"><button class="link" id="b-set">${t('settings')}</button></div>`, { lock: true });
+    <div class="row actions"><button class="big" id="b-send"><span>↗</span>${t('send')}</button><button class="big" id="b-recv"><span>↙</span>${t('receive')}</button></div>
+    </div>
+    <div class="col-side"><div class="card"><h2>${t('history')}</h2><div id="h-hist"></div></div>
+    <div style="text-align:center"><button class="link" id="b-set">${t('settings')}</button></div></div></div>`, { lock: true });
   $('#b-copy').onclick = () => copy(S.address);
   $('#b-send').onclick = sendSheet; $('#b-recv').onclick = recvSheet; $('#b-set').onclick = () => go('settings');
   paintHome();
